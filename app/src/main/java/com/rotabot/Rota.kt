@@ -9,7 +9,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sqrt
 
-private const val RECLIQUE_SEM_MOVER_MS = 500L
+private const val RECLIQUE_SEM_MOVER_MS = 250L
 private const val AVISO_BUSCA_PINO_MS = 10000L
 private const val AVISO_ALARME_SEM_CHEGADA_MS = 180000L
 
@@ -524,9 +524,10 @@ object Rota {
         tempoParadoMs: Long,
         vistoVerdeNesteTrecho: Boolean
     ): Boolean {
-        val parado = estaParado(estadoMini, tempoParadoMs)
+        // O pino pode continuar verde mesmo depois da chegada. Confirma a proximidade
+        // em dois quadros consecutivos; não depende de o minimapa parar nem de o ícone ficar branco.
         val dentroTolerancia = dist >= 0f && dist <= toleranciaChegada
-        if (dentroTolerancia && parado && vistoVerdeNesteTrecho) {
+        if (dentroTolerancia && vistoVerdeNesteTrecho) {
             quadrosChegada++
             return quadrosChegada >= 2
         }
@@ -593,7 +594,7 @@ object Rota {
         inicioBuscaPinoAtualEm = agora
         ultimoAvisoBuscaPinoEm = 0L
         tempoMaxPinoMs = 15000L
-        pausadoAte = agora + 200L
+        pausadoAte = agora + 50L
         estadoPino.reiniciar(preservarFalhas = false)
     }
 
@@ -915,12 +916,12 @@ object Rota {
 
                 // Chegou à zona do pino: avança imediatamente, sem exigir que o minimapa pare.
                 // Isso também evita ficar preso quando o ícone fica sob a cruz ou animação de batalha.
-                if (dist <= toleranciaChegada) {
-                    proximoPino(agora, "CHEGADA_POR_PROXIMIDADE", context, tela)
+                if (chegouNoPino(dist, toleranciaChegada, estadoMini, tempoParadoMs, true)) {
+                    proximoPino(agora, "CHEGADA_CONFIRMADA", context, tela)
                     return formatarLog(
                         "CHEGOU", indice, melhorScore, formatarRivalAvaliacao(ultimaAvaliacaoTemplate),
                         qtdVerde, rgbVerde, dist,
-                        "CHEGADA_POR_PROXIMIDADE: dentro da zona do pino"
+                        "CHEGADA_CONFIRMADA: pino verde dentro da zona por 2 quadros"
                     )
                 }
 
@@ -961,13 +962,8 @@ object Rota {
                     distRef >= 0f && distRef <= toleranciaChegada
 
                 if (pinoOcultoJaNaZona) {
-                    val rgbConfirmado = ultimoRgbVerde
-                    proximoPino(agora, "CHEGADA_PINO_OCULTO", context, tela)
-                    return formatarLog(
-                        "CHEGOU", indice, melhorScore, formatarRivalAvaliacao(ultimaAvaliacaoTemplate),
-                        0, rgbConfirmado, distRef,
-                        "CHEGADA_PINO_OCULTO: ultima distancia valida dentro da zona; verde oculto"
-                    )
+                    // Mantém o alvo atual até voltar a detectar o verde e confirmar a chegada.
+                    quadrosChegada = 0
                 }
 
                 val longeDaCruz = !pinoOcultoJaNaZona
@@ -1085,11 +1081,12 @@ object Rota {
         // Se a rotina iniciar já em cima/perto do pino atual, reconhece a posição
         // e passa ao próximo sem exigir uma parada adicional.
         if (dist <= toleranciaChegada) {
-            proximoPino(agora, "JA_ESTAVA_NA_ZONA_DO_PINO", context, tela)
+            val relPos = Pair(achado.first - x0, achado.second - y0)
+            iniciarCaminhada(relPos, dist, agora)
             return formatarLog(
-                "CHEGOU", indice, scoreAtual, rivalTexto,
+                fase.name, indice, scoreAtual, rivalTexto,
                 0, null, dist,
-                "JA_ESTAVA_NA_ZONA_DO_PINO: avancando sem clique"
+                "ALVO_PERTO: aguardando deteccao verde para confirmar chegada"
             )
         }
 
@@ -1605,9 +1602,29 @@ object Rota {
         )
         if (primeiraBusca != null) return primeiraBusca
 
-        return buscarMaiorComponenteVerdeNaJanela(
+        val segundaBusca = buscarMaiorComponenteVerdeNaJanela(
             tela, x0, y0, rw, rh, ref, raioBase * 2
         )
+        if (segundaBusca != null) return segundaBusca
+
+        // Recuperação global: se o ícone verde se deslocar além da janela local,
+        // procura no minimapa inteiro, mas só aceita o componente que combina com o modelo do alvo.
+        val candidatos = buscarComponentesVerdes(tela, x0, y0, x1, y1)
+        return candidatos.asSequence()
+            .map { candidato ->
+                val avaliacao = avaliarPinoVerdeComModelos(
+                    tela, x0, y0, x1, y1, candidato.posicao, m
+                )
+                candidato to avaliacao
+            }
+            .filter { it.second.valido }
+            .minByOrNull { (candidato, _) ->
+                hypot(
+                    (candidato.posicao.first - ref.first).toDouble(),
+                    (candidato.posicao.second - ref.second).toDouble()
+                )
+            }
+            ?.first
     }
 
     @Deprecated("Use BatalhaEngine.atualizar; esta é só a leitura instantânea, sem confirmação por quadros")
