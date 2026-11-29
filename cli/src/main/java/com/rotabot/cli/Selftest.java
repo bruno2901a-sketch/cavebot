@@ -108,6 +108,7 @@ public final class Selftest {
                 BufferedImage im=read(f);
                 if(im==null||im.getWidth()!=2460||im.getHeight()!=1080){pend("print verde "+fileName,"dimensão ausente ou diferente de 2460x1080");continue;}
                 List<Component> cs=greenComponents(im); Component best=null; int bestPin=0; double bestD=Double.MAX_VALUE;
+                for(Component cc:cs) System.out.println("COMPONENTE VERDE - "+fileName+" centro=("+String.format("%.2f",cc.cx())+","+String.format("%.2f",cc.cy())+") pixels="+cc.n+" bbox="+(cc.maxX-cc.minX+1)+"x"+(cc.maxY-cc.minY+1));
                 for(Component c:cs) for(int k=0;k<greenTargets.length;k++){
                     double dist=Math.hypot(c.cx()-greenTargets[k][0],c.cy()-greenTargets[k][1]);
                     if(dist<bestD){bestD=dist;best=c;bestPin=greenTargets[k][2];}
@@ -136,7 +137,7 @@ public final class Selftest {
                 if(im==null){pend("print antigo "+labels[i],"arquivo ausente ou ilegível");continue;}
                 int found=0;
                 for(int p=0;p<expected[i].length;p++){
-                    int x=expected[i][p][0],y=expected[i][p][1];boolean ok=whiteNear(im,x,y);
+                    int x=expected[i][p][0],y=expected[i][p][1];boolean ok=whiteNear(im,x+2086,y+145);
                     check("pino branco "+pinIds[i][p]+" no print "+labels[i]+" em ("+x+","+y+")",ok);
                     if(ok)found++;
                 }
