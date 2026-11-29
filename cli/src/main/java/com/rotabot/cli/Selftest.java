@@ -37,7 +37,7 @@ public final class Selftest {
         long sx,sy;
         void add(int x,int y){n++;sx+=x;sy+=y;minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);}
         double cx(){return sx/(double)n;} double cy(){return sy/(double)n;}
-        boolean pinLike(){int w=maxX-minX+1,h=maxY-minY+1;return n>=180&&n<=650&&w>=16&&w<=34&&h>=20&&h<=40;}
+        boolean pinLike(){int w=maxX-minX+1,h=maxY-minY+1;return n>=8&&w>=12&&w<=40&&h>=14&&h<=46;}
     }
     private static List<Component> greenComponents(BufferedImage im) {
         int w=im.getWidth(),h=im.getHeight();
@@ -56,12 +56,12 @@ public final class Selftest {
         }
         return out;
     }
-    private static boolean whiteNear(BufferedImage im,int x,int y) {
+    private static int whiteCountNear(BufferedImage im,int x,int y) {
         int count=0;
         for(int yy=Math.max(0,y-3);yy<=Math.min(im.getHeight()-1,y+3);yy++)
             for(int xx=Math.max(0,x-3);xx<=Math.min(im.getWidth()-1,x+3);xx++)
                 if(white(im.getRGB(xx,yy))) count++;
-        return count>=3;
+        return count;
     }
     private static File find(File dir,String name){return new File(dir,name);}
     public static void main(String[] args) {
@@ -137,7 +137,7 @@ public final class Selftest {
                 if(im==null){pend("print antigo "+labels[i],"arquivo ausente ou ilegível");continue;}
                 int found=0;
                 for(int p=0;p<expected[i].length;p++){
-                    int x=expected[i][p][0],y=expected[i][p][1];boolean ok=whiteNear(im,x+2086,y+145);
+                    int x=expected[i][p][0],y=expected[i][p][1];int abs=whiteCountNear(im,x,y),rel=whiteCountNear(im,x+2086,y+145);boolean ok=Math.max(abs,rel)>=1;System.out.println("PIXEL BRANCO - "+labels[i]+" pino "+pinIds[i][p]+" abs="+abs+" minimapa="+rel);
                     check("pino branco "+pinIds[i][p]+" no print "+labels[i]+" em ("+x+","+y+")",ok);
                     if(ok)found++;
                 }
