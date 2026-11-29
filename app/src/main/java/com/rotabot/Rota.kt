@@ -68,7 +68,7 @@ object Rota {
     }
 
     fun atualizarCoreConfig(valores: Map<String, Double>) {
-        pendentes.add { coreConfig.fromMap(valores) }
+        coreConfig.fromMap(valores)
     }
 
     fun resetar() {
