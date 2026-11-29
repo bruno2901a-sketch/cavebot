@@ -1126,6 +1126,25 @@ object Rota {
         return pretos >= total * 0.85
     }
 
+    /** Conta pixels brancos na caixa do componente expandida por `margem` (balão do pino tem; grama não). */
+    private fun contarBrancoAoRedor(
+        px: IntArray, w: Int, h: Int,
+        mnX: Int, mxX: Int, mnY: Int, mxY: Int, margem: Int
+    ): Int {
+        val ax = (mnX - margem).coerceAtLeast(0)
+        val bx = (mxX + margem).coerceAtMost(w - 1)
+        val ay = (mnY - margem).coerceAtLeast(0)
+        val by = (mxY + margem).coerceAtMost(h - 1)
+        var n = 0
+        for (yy in ay..by) {
+            val base = yy * w
+            for (xx in ax..bx) {
+                if (ehBrancoPino(px[base + xx])) n++
+            }
+        }
+        return n
+    }
+
     private fun buscarComponentesVerdes(tela: Bitmap, x0: Int, y0: Int, x1: Int, y1: Int): List<DeteccaoVerde> {
         val w = x1 - x0
         val h = y1 - y0
@@ -1143,6 +1162,8 @@ object Rota {
         val larMax = (Cal.VERDE_LARG_MAX * escala).toInt().coerceAtLeast(larMin)
         val altMin = (Cal.VERDE_ALT_MIN * escala).toInt().coerceAtLeast(1)
         val altMax = (Cal.VERDE_ALT_MAX * escala).toInt().coerceAtLeast(altMin)
+        val brancoMargem = (Cal.VERDE_BRANCO_MARGEM_PX * escala).toInt().coerceAtLeast(2)
+        val brancoMin = (Cal.VERDE_BRANCO_MIN * escalaArea).toInt().coerceAtLeast(4)
 
         val total = w * h
         val mask = BooleanArray(total)
@@ -1193,6 +1214,7 @@ object Rota {
             val bh = mxY - mnY + 1
             if (bw !in larMin..larMax || bh !in altMin..altMax) continue
             if (n.toFloat() / (bw * bh) < Cal.VERDE_PREENCHIMENTO_MIN) continue
+            if (contarBrancoAoRedor(px, w, h, mnX, mxX, mnY, mxY, brancoMargem) < brancoMin) continue
             achados.add(
                 Pair(
                     abs(n - areaRef),
@@ -1347,7 +1369,10 @@ object Rota {
 
         val px = IntArray(rw * rh)
         tela.getPixels(px, 0, rw, x0, y0, rw, rh)
-        val g = DoubleArray(rw * rh) { cinza(px[it]) }
+        val g = DoubleArray(rw * rh) {
+            val pp = px[it]
+            if (ehLaranjaRota(pp)) cinza(pp) * Cal.FATOR_LARANJA_ROTA.toDouble() else cinza(pp)
+        }
 
         val escala = tela.width / 2460f
         val winX0 = (verdeRel.first + (-24f * escala).toInt()).coerceIn(0, rw - 1)
@@ -1524,6 +1549,9 @@ object Rota {
                 if (count < areaMin || count > areaMax) return@run
                 if (bw > larMax || bh > altMax) return@run
                 if (count.toFloat() / (bw * bh) < Cal.VERDE_PREENCHIMENTO_RASTREIO_MIN) return@run
+                val brancoMargemT = (Cal.VERDE_BRANCO_MARGEM_PX * escTrack).toInt().coerceAtLeast(2)
+                val brancoMinT = (Cal.VERDE_BRANCO_RASTREIO_MIN * escTrack * escTrack).toInt().coerceAtLeast(3)
+                if (contarBrancoAoRedor(px, subW, subH, bMinX, bMaxX, bMinY, bMaxY, brancoMargemT) < brancoMinT) return@run
                 componenteOk = true
             }
             if (!componenteOk) continue
