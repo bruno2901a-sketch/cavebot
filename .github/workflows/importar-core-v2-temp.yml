@@ -1,0 +1,56 @@
+name: Importar core v2 temporário
+on:
+  push:
+    branches: [reestruturacao]
+    paths:
+      - ".github/workflows/importar-core-v2-temp.yml"
+permissions:
+  contents: write
+jobs:
+  importar-validar:
+    if: github.event.head_commit.message == 'Adicionar workflow temporário de importação core v2'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout reestruturacao
+        uses: actions/checkout@v4
+        with:
+          ref: reestruturacao
+          fetch-depth: 0
+      - name: Buscar ZIP da main e substituir somente os três arquivos
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          git show origin/main:cavebot-core-v2.zip > /tmp/cavebot-core-v2.zip
+          mkdir -p /tmp/core-v2
+          unzip -o /tmp/cavebot-core-v2.zip -d /tmp/core-v2
+          for file in Navigator.java Detector.java CoreConfig.java; do
+            src="$(find /tmp/core-v2 -type f -path "*/core/src/main/java/com/rotabot/core/$file" -print -quit)"
+            if [ -z "$src" ]; then
+              echo "ERRO: $file não encontrado dentro de cavebot-core-v2.zip"
+              exit 1
+            fi
+            cp "$src" "core/src/main/java/com/rotabot/core/$file"
+          done
+          chmod +x ./run_selftest.sh
+      - name: Executar Selftest obrigatório
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +e
+          ./run_selftest.sh testdata 2>&1 | tee /tmp/selftest-output.log
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ] || ! grep -Fq "RESUMO: OK=38 FALHAS=0" /tmp/selftest-output.log; then
+            echo "Selftest reprovado: nenhum commit/push será realizado."
+            exit 1
+          fi
+      - name: Commit e push somente se Selftest aprovado
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add core/src/main/java/com/rotabot/core/Navigator.java core/src/main/java/com/rotabot/core/Detector.java core/src/main/java/com/rotabot/core/CoreConfig.java
+          git commit -m "Atualiza core v2 após Selftest 38/38"
+          git push origin HEAD:reestruturacao
