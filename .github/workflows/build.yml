@@ -18,6 +18,9 @@ jobs:
         run: javac --release 11 -d out $(find core cli -name '*.java')
       - name: Run Selftest
         run: java -Djava.awt.headless=true -cp out com.rotabot.cli.Selftest
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
       - name: Build Android APK
         run: gradle assembleDebug --no-daemon
       - name: Upload APK

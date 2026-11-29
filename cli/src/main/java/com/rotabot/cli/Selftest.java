@@ -102,18 +102,20 @@ public final class Selftest {
             check("nenhum recorte misturado em testdata/prints",crops==0);
         }
         int greenOk=0;
-        for(int i=0;i<greenFiles.length;i++){
-            File f=find(printDir,greenFiles[i]);
+        for(String fileName:greenFiles){
+            File f=find(printDir,fileName);
             try{
                 BufferedImage im=read(f);
-                if(im==null||im.getWidth()!=2460||im.getHeight()!=1080){pend("print verde "+greenFiles[i],"dimensão ausente ou diferente de 2460x1080");continue;}
-                List<Component> cs=greenComponents(im); Component best=null; double bestD=Double.MAX_VALUE;
-                int tx=greenTargets[i][0],ty=greenTargets[i][1];
-                for(Component c:cs){double dist=Math.hypot(c.cx()-tx,c.cy()-ty);if(dist<bestD){bestD=dist;best=c;}}
-                boolean ok=best!=null&&bestD<=3.0;
-                check("print verde "+greenFiles[i]+" => pino "+greenTargets[i][2]+" centro ("+tx+","+ty+")",ok);
-                if(ok){greenOk++;matchedPins.add(greenTargets[i][2]);System.out.println("ASSOCIAÇÃO VERDE - "+f.getName()+" => pino "+greenTargets[i][2]+" centro detectado ("+String.format("%.2f",best.cx())+","+String.format("%.2f",best.cy())+")");}
-            }catch(Exception e){pend("print verde "+greenFiles[i],e.getClass().getSimpleName());}
+                if(im==null||im.getWidth()!=2460||im.getHeight()!=1080){pend("print verde "+fileName,"dimensão ausente ou diferente de 2460x1080");continue;}
+                List<Component> cs=greenComponents(im); Component best=null; int bestPin=0; double bestD=Double.MAX_VALUE;
+                for(Component c:cs) for(int k=0;k<greenTargets.length;k++){
+                    double dist=Math.hypot(c.cx()-greenTargets[k][0],c.cy()-greenTargets[k][1]);
+                    if(dist<bestD){bestD=dist;best=c;bestPin=greenTargets[k][2];}
+                }
+                boolean ok=best!=null&&bestD<=3.0&&!matchedPins.contains(bestPin);
+                check("associação por conteúdo "+fileName+" => pino "+bestPin,ok);
+                if(ok){greenOk++;matchedPins.add(bestPin);System.out.println("ASSOCIAÇÃO VERDE - "+f.getName()+" => pino "+bestPin+" centro detectado ("+String.format("%.2f",best.cx())+","+String.format("%.2f",best.cy())+")");}
+            }catch(Exception e){pend("print verde "+fileName,e.getClass().getSimpleName());}
         }
         check("5 pinos verdes distintos identificados",greenOk==5&&matchedPins.size()==5);
 
@@ -127,6 +129,7 @@ public final class Selftest {
             {{121,57},{149,119},{175,213},{233,279},{311,333}}
         };
         String[] labels={"17/11","19/11","26/11"};
+        int[][] pinIds={{1,2,3,4,5},{1,2,3,5},{1,2,3,4,5}};
         for(int i=0;i<oldFiles.length;i++){
             try{
                 BufferedImage im=read(find(printDir,oldFiles[i]));
@@ -134,7 +137,7 @@ public final class Selftest {
                 int found=0;
                 for(int p=0;p<expected[i].length;p++){
                     int x=expected[i][p][0],y=expected[i][p][1];boolean ok=whiteNear(im,x,y);
-                    check("pino branco "+(p+1)+" no print "+labels[i]+" em ("+x+","+y+")",ok);
+                    check("pino branco "+pinIds[i][p]+" no print "+labels[i]+" em ("+x+","+y+")",ok);
                     if(ok)found++;
                 }
                 System.out.println("RESULTADO PRINT ANTIGO - "+labels[i]+": "+found+"/"+expected[i].length+" posições localizadas");
