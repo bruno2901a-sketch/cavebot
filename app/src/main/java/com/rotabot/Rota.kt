@@ -1422,7 +1422,8 @@ object Rota {
         rw: Int,
         rh: Int,
         ref: Pair<Int, Int>,
-        raio: Int
+        raio: Int,
+        context: Context
     ): DeteccaoVerde? {
         val minX = (ref.first - raio).coerceIn(0, rw - 1)
         val maxX = (ref.first + raio).coerceIn(minX, rw - 1)
@@ -1437,6 +1438,12 @@ object Rota {
         tela.getPixels(px, 0, subW, x0 + minX, y0 + minY, subW, subH)
 
         val totalPixeis = subW * subH
+        val tolerancia = calcularToleranciaChegada(tela.width)
+        val cruz = acharCruz(tela, x0, y0, x0 + rw, y0 + rh)
+        val cruzRelX = cruz?.first?.minus(x0) ?: ref.first
+        val cruzRelY = cruz?.second?.minus(y0) ?: ref.second
+        val raioOculto = max(tolerancia * 2.5f, 60f * (tela.width / 2460f))
+        val aceitarPequenoNaCruz = ultimaDistVerde >= 0f && ultimaDistVerde <= raioOculto
         val verdeMask = BooleanArray(totalPixeis)
         for (i in 0 until totalPixeis) {
             verdeMask[i] = ehVerdePinoAtivo(px[i])
@@ -1513,19 +1520,29 @@ object Rota {
                 val areaMax = (Cal.VERDE_AREA_MAX * escTrack * escTrack).toInt()
                 val bw = bMaxX - bMinX + 1
                 val bh = bMaxY - bMinY + 1
-                val larMax = (Cal.VERDE_LARG_MAX * escTrack * 1.3f).toInt()
-                val altMax = (Cal.VERDE_ALT_MAX * escTrack * 1.3f).toInt()
-                if (count < areaMin || count > areaMax) return@run
-                if (bw > larMax || bh > altMax) return@run
-                if (count.toFloat() / (bw * bh) < Cal.VERDE_PREENCHIMENTO_RASTREIO_MIN) return@run
                 var vivos = 0
                 for (yy in bMinY..bMaxY) for (xx in bMinX..bMaxX) {
                     val idx = yy * subW + xx
                     if (verdeMask[idx] && ehVerdeVivo(px[idx])) vivos++
                 }
-                val vivosMin = (Cal.VERDE_VIVO_MIN_RASTREIO * escTrack * escTrack).toInt().coerceAtLeast(1)
                 val fracaoViva = vivos.toFloat() / count
-                if (fracaoViva < Cal.VERDE_VIVO_FRAC_RASTREIO || vivos < vivosMin) return@run
+                val vivosMin = (Cal.VERDE_VIVO_MIN_RASTREIO * escTrack * escTrack).toInt().coerceAtLeast(1)
+                val centroX = somaX / count
+                val centroY = somaY / count
+                val distCruz = hypot(centroX - cruzRelX, centroY - cruzRelY)
+                val verdeNaZonaOculta = aceitarPequenoNaCruz &&
+                    distCruz <= tolerancia * 1.5f && vivos >= (12f * escTrack * escTrack).toInt().coerceAtLeast(1)
+                if (!verdeNaZonaOculta) {
+                    val larMax = (Cal.VERDE_LARG_MAX * escTrack * 1.3f).toInt()
+                    val altMax = (Cal.VERDE_ALT_MAX * escTrack * 1.3f).toInt()
+                    if (count < areaMin || count > areaMax) return@run
+                    if (bw > larMax || bh > altMax) return@run
+                    if (count.toFloat() / (bw * bh) < Cal.VERDE_PREENCHIMENTO_RASTREIO_MIN) return@run
+                    if (fracaoViva < Cal.VERDE_VIVO_FRAC_RASTREIO || vivos < vivosMin) {
+                        LogRota.registrarPasso(context, "VERDE_RASTREIO_REJEITADO cnt=$count vivos=$vivos fracao=${"%.3f".format(fracaoViva)}", tela)
+                        return@run
+                    }
+                }
                 componenteOk = true
             }
             if (!componenteOk) continue
@@ -1575,12 +1592,12 @@ object Rota {
 
         val raioBase = max(24, maxOf(m.w, m.h) * 2)
         val primeiraBusca = buscarMaiorComponenteVerdeNaJanela(
-            tela, x0, y0, rw, rh, ref, raioBase
+            tela, x0, y0, rw, rh, ref, raioBase, context
         )
         if (primeiraBusca != null) return primeiraBusca
 
         val segundaBusca = buscarMaiorComponenteVerdeNaJanela(
-            tela, x0, y0, rw, rh, ref, raioBase * 2
+            tela, x0, y0, rw, rh, ref, raioBase * 2, context
         )
         if (segundaBusca != null) return segundaBusca
 
