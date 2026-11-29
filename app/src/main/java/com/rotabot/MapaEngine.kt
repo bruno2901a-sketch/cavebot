@@ -23,7 +23,14 @@ object Cal {
     // Sem este piso, um ponto qualquer com cinza alto e cor baixa passava só por ter margem sobre rivais igualmente ruins.
     const val LIMIAR_COR_ALVO = 0.80f
     // Quantos candidatos acima do LIMIAR (cinza) são validados em cor por quadro, do mais forte ao mais fraco
-    const val MAX_CANDIDATOS_PINO = 4
+    const val MAX_CANDIDATOS_PINO = 6
+    // Máscara circular do NCC em CINZA (fração do lado). Remove os cantos do modelo, que trazem o fundo do mapa
+    // de onde o pino foi recortado (areia/grama/água) e derrubavam o score fora desse terreno.
+    const val PINO_MASCARA_CINZA_FRAC = 0.92f
+    // Pino verde: um componente verde só vale se houver branco do balão/ícone ao redor (grama não tem)
+    const val VERDE_BRANCO_MIN = 12
+    const val VERDE_BRANCO_RASTREIO_MIN = 6
+    const val VERDE_BRANCO_MARGEM_PX = 8
     // Fração mínima de pixels do modelo que precisa estar visível (fora da cruz) para pontuar
     const val COBERTURA_MIN_PINO = 0.40f
     // Quadros seguidos com candidato estável perto do limiar antes de clicar pelo fallback
@@ -137,6 +144,24 @@ object Cal {
     )
 }
 
+/** Laranja da linha de rota do minimapa (também é a cor da estrela do pino 4). */
+internal fun ehLaranjaRota(p: Int): Boolean {
+    val r = (p shr 16) and 0xFF
+    val g = (p shr 8) and 0xFF
+    val b = p and 0xFF
+    return r >= 175 && g in 85..165 && b <= 80
+}
+
+/** Branco do balão/ícone do pino (e da cruz). */
+internal fun ehBrancoPino(p: Int): Boolean {
+    val r = (p shr 16) and 0xFF
+    val g = (p shr 8) and 0xFF
+    val b = p and 0xFF
+    val mn = minOf(r, minOf(g, b))
+    val mx = maxOf(r, maxOf(g, b))
+    return mn >= 190 && mx - mn <= 45
+}
+
 internal fun cinza(p: Int): Double {
     val r = (p shr 16) and 0xFF
     val g = (p shr 8) and 0xFF
@@ -168,15 +193,25 @@ class Modelo(
         var validos = 0
         var soma = 0.0
 
-        for (i in 0 until total) {
-            val p = px[i]
-            val a = (p ushr 24) and 0xFF
-            if (a >= 32) {
-                val c = cinza(p)
-                cinzas[i] = c
-                mask[i] = true
-                validos++
-                soma += c
+        // Máscara circular (sem os cantos de fundo) + mesma atenuação do laranja que é aplicada na tela
+        val centroG = (w - 1) / 2.0
+        val centroGy = (h - 1) / 2.0
+        val raioG = w * Cal.PINO_MASCARA_CINZA_FRAC / 2.0
+        for (yy in 0 until h) {
+            for (xx in 0 until w) {
+                val i = yy * w + xx
+                val p = px[i]
+                val a = (p ushr 24) and 0xFF
+                val ddx = xx - centroG
+                val ddy = yy - centroGy
+                if (a >= 32 && ddx * ddx + ddy * ddy <= raioG * raioG) {
+                    var c = cinza(p)
+                    if (ehLaranjaRota(p)) c *= Cal.FATOR_LARANJA_ROTA.toDouble()
+                    cinzas[i] = c
+                    mask[i] = true
+                    validos++
+                    soma += c
+                }
             }
         }
 
