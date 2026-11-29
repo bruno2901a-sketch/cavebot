@@ -1,5 +1,6 @@
 name: Importar core v2 temporário
 on:
+  workflow_dispatch:
   push:
     branches: [reestruturacao]
     paths:
@@ -8,7 +9,6 @@ permissions:
   contents: write
 jobs:
   importar-validar:
-    if: github.event.head_commit.message == 'Adicionar workflow temporário de importação core v2'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout reestruturacao
