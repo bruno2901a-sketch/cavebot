@@ -20,6 +20,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import com.rotabot.core.CoreConfig
 
 class MainActivity : Activity() {
     private val codigoCaptura = 42
@@ -182,6 +183,42 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
         }
+
+        val coreConfigEdits = linkedMapOf<String, EditText>()
+        val coreDefaults = CoreConfig()
+        val coreFields = CoreConfig::class.java.fields
+            .filter { it.type == java.lang.Double.TYPE || it.type == java.lang.Integer.TYPE || it.type == java.lang.Long.TYPE }
+            .sortedBy { it.name }
+        for (field in coreFields) {
+            val valorSalvo = prefs.getString("core_${field.name}", null)
+            val edit = EditText(this).apply {
+                hint = field.name
+                setText(valorSalvo ?: field.get(coreDefaults).toString())
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            }
+            coreConfigEdits[field.name] = edit
+            containerAvancado.addView(TextView(this).apply { text = field.name })
+            containerAvancado.addView(edit)
+        }
+        fun salvarCoreConfig() {
+            val valores = linkedMapOf<String, Double>()
+            val editor = prefs.edit()
+            for ((nome, campo) in coreConfigEdits) {
+                val valor = campo.text.toString().replace(',', '.').toDoubleOrNull() ?: continue
+                valores[nome] = valor
+                editor.putString("core_$nome", valor.toString())
+            }
+            editor.apply()
+            Rota.atualizarCoreConfig(valores)
+        }
+        val btnSalvarCore = Button(this).apply {
+            text = "Salvar calibração do núcleo"
+            setOnClickListener {
+                salvarCoreConfig()
+                Toast.makeText(this@MainActivity, "Configuração do núcleo salva e aplicada.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        containerAvancado.addView(btnSalvarCore)
         val labelIntervaloPino = TextView(this).apply { text = "Intervalo entre cliques do pino (ms)" }
         val editIntervaloPino = EditText(this).apply {
             hint = "Intervalo entre cliques do pino (ms) [300-2000]"
@@ -232,6 +269,7 @@ class MainActivity : Activity() {
                 val refBarraX = (editRefBarraX.text.toString().replace(',', '.').toFloatOrNull() ?: Cal.REF_BARRA_TITULO_X_PADRAO).coerceIn(0f, 1f)
                 val refBarraY = (editRefBarraY.text.toString().replace(',', '.').toFloatOrNull() ?: Cal.REF_BARRA_TITULO_Y_PADRAO).coerceIn(0f, 1f)
 
+                salvarCoreConfig()
                 prefs.edit()
                     .putInt("tempo_alarme_s", alarmeS)
                     .putInt("intervalo_loot_ms", lootMs)
