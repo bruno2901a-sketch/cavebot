@@ -963,7 +963,7 @@ object Rota {
                 val decisao = if (ocultoNaZona) "aguardando" else if (parado3Quadros) "busca nova" else "aguardando"
                 LogRota.registrarPasso(context, "VERDE_AUSENTE ultimaDistVerde=$ultimaDistVerde menorDistVerde=$menorDistVerde raioOculto=$raioOculto emMovimento=${estadoMini.emMovimento} quadrosSumidoVerde=$quadrosSumidoVerde decisao=$decisao", tela)
                 if (!ocultoNaZona && parado3Quadros) {
-                    val novo = acharPinoVerdeLocal(tela, x0, y0, x1, y1, modelo, ultimoVerdeRel)
+                    val novo = acharPinoVerdeLocal(tela, x0, y0, x1, y1, modelo, ultimoVerdeRel, context)
                     if (novo != null) {
                         val pxAtual = (x0 + novo.posicao.first).toFloat()
                         val pyAtual = (y0 + novo.posicao.second).toFloat()
@@ -1610,7 +1610,7 @@ object Rota {
 
         // Recuperação global: se o ícone verde se deslocar além da janela local,
         // procura no minimapa inteiro, mas só aceita o componente que combina com o modelo do alvo.
-        val candidatos = buscarComponentesVerdes(tela, x0, y0, x1, y1)
+        val candidatos = buscarComponentesVerdes(tela, x0, y0, x1, y1, context)
         return candidatos.asSequence()
             .map { candidato ->
                 val avaliacao = avaliarPinoVerdeComModelos(
