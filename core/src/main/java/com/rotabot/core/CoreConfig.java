@@ -45,6 +45,11 @@ public class CoreConfig {
     public long PAUSA_ESTABILIZAR_MS = 200;
     public long TEMPO_POR_CASA_MS = 700, FOLGA_TEMPO_MAX_PINO_MS = 4000, FATOR_TEMPO_MAX_PINO = 3;
     public int QUADROS_SUMIDO_BUSCA = 6;
+    // ---- Cruz e plano de reserva (travamento) ----
+    public double CRUZ_JANELA_PX = 60.0;              // x escala; a cruz real fica sempre perto do centro HORIZONTAL do recorte; 0 = sem janela
+    public long TIMEOUT_TRAVADO_MS = 8000;            // sem clique, sem verde e parado por tanto tempo => refaz a busca (conta uma falha)
+    public long TIMEOUT_BUSCA_MS = 6000;              // procurando o pino sem achar por tanto tempo => conta uma falha
+    public int MAX_FALHAS_PINO = 3;                   // falhas seguidas no mesmo pino => segue ao próximo (PULO_FALHA)
 
     public void fromMap(Map<String, Double> m) {
         for (Map.Entry<String, Double> e : m.entrySet()) {

@@ -16,7 +16,8 @@ public final class Navigator {
     private double ultimaDist = -1; private double[] ultimaPosVerde = null;
     private double[] prevGray = null; private int prevW = -1, prevH = -1;
     private long paradoDesde = 0; private int quadrosParado = 0;
-    public int chegadas = 0;
+    private long semAchadoDesde = 0; private int falhasPino = 0;
+    public int chegadas = 0, pulos = 0;
 
     public Navigator(CoreConfig cfg, List<PinModel> modelos, int alvoInicial, CoreLogger log) {
         this.cfg = cfg; this.modelos = modelos; this.log = log == null ? CoreLogger.NOP : log;
@@ -52,12 +53,27 @@ public final class Navigator {
         log.log("MUDANCA_ALVO motivo=" + motivo + " de=#" + antes + " para=#" + modelos.get(alvo).id + " direcao=" + (ida ? "IDA" : "VOLTA"));
         fase = Fase.ESCOLHER; ultimoClique = 0; houveMov = false; houveClique = false; inicioCaminhada = 0; tempoMax = 15000;
         pausadoAte = t + cfg.PAUSA_ESTABILIZAR_MS; recliquesSemMover = 0; quadrosChegada = 0; quadrosSumido = 0; vistoVerde = false; ultimaPosVerde = null; ultimaDist = -1;
+        semAchadoDesde = 0; falhasPino = 0;
+    }
+
+    /** Plano de reserva: conta uma falha no pino atual; refaz a busca e, depois de MAX_FALHAS_PINO, segue ao próximo pino. */
+    private Decision registrarFalha(long t, String motivo, int ox, int oy, double tol) {
+        falhasPino++;
+        log.log("FALHA_PINO motivo=" + motivo + " pino=#" + alvoId() + " falhas=" + falhasPino + "/" + cfg.MAX_FALHAS_PINO);
+        if (falhasPino >= cfg.MAX_FALHAS_PINO) {
+            pulos++; proximoPino(t, "PULO_FALHA_" + motivo);
+            return d(Decision.Tipo.ADVANCE, 0, 0, ox, oy, "PULO_FALHA_" + motivo, "", -1, tol);
+        }
+        fase = Fase.ESCOLHER; ultimoClique = 0; houveMov = false; houveClique = false; inicioCaminhada = 0; tempoMax = 15000;
+        quadrosChegada = 0; quadrosSumido = 0; recliquesSemMover = 0; vistoVerde = false; ultimaPosVerde = null; ultimaDist = -1; semAchadoDesde = 0;
+        pausadoAte = t + cfg.PAUSA_ESTABILIZAR_MS;
+        return d(Decision.Tipo.WAIT, 0, 0, ox, oy, "refazendo busca (" + motivo + ")", "falhas=" + falhasPino, -1, tol);
     }
 
     public Decision step(int[] mini, int mw, int mh, int originX, int originY, int screenW, long t) {
         double escala = screenW / 2460.0;
         FrameData f = new FrameData(mini, mw, mh, cfg);
-        int[] cruz = Detector.findCross(mini, mw, mh, escala);
+        int[] cruz = Detector.findCross(mini, mw, mh, escala, cfg.CRUZ_JANELA_PX);
         if (cruz == null) return d(Decision.Tipo.NO_CROSS, 0, 0, originX, originY, "SEM CRUZ", "", -1, 0);
         f.setCross(cruz[0], cruz[1], escala);
 
@@ -119,7 +135,12 @@ public final class Navigator {
         // 2) pino branco por template
         Detector.TemplateResult tr = Detector.findTemplate(f, modelo, modelos, cfg);
         String dbg = String.format("tpl(%s gray=%.2f cor=%.2f)", tr.motivo, tr.scoreCinza, tr.corAlvo);
-        if (!tr.achado) return d(Decision.Tipo.SEARCH, 0, 0, ox, oy, "procurando pino " + modelo.id, dbg, -1, tol);
+        if (!tr.achado) {
+            if (semAchadoDesde == 0) semAchadoDesde = t;
+            if (t - semAchadoDesde >= cfg.TIMEOUT_BUSCA_MS) return registrarFalha(t, "BUSCA", ox, oy, tol);
+            return d(Decision.Tipo.SEARCH, 0, 0, ox, oy, "procurando pino " + modelo.id, dbg, -1, tol);
+        }
+        semAchadoDesde = 0;
         double dist = Math.hypot(tr.cx - cruz[0], tr.cy - cruz[1]);
         if (dist <= tol) { proximoPino(t, "JA_ESTAVA_NA_ZONA_DO_PINO"); return d(Decision.Tipo.ADVANCE, 0, 0, ox, oy, "JA_ESTAVA_NA_ZONA_DO_PINO", dbg, dist, tol); }
         if (podeClicar) {
@@ -172,6 +193,10 @@ public final class Navigator {
             proximoPino(t, "CHEGADA_PINO_OCULTO"); return d(Decision.Tipo.ADVANCE, 0, 0, ox, oy, "CHEGADA_PINO_OCULTO", dbg, ultimaDist, tol);
         }
         quadrosChegada = 0;
+        // travado: sem verde, sem clique recente e parado há muito tempo => conta falha e refaz a busca (ou pula o pino)
+        if (!pertoDoPino && !emMov && ultimoClique > 0 && (t - ultimoClique) >= cfg.TIMEOUT_TRAVADO_MS && tParado >= cfg.TIMEOUT_TRAVADO_MS / 2) {
+            return registrarFalha(t, "TRAVADO", ox, oy, tol);
+        }
         // longe do pino e nada verde: nunca clicar em coordenada antiga. Busca NOVA no quadro atual.
         boolean estourou = inicioCaminhada > 0 && (t - inicioCaminhada) >= tempoMax;
         if (!pertoDoPino && !emMov && podeClicar && (quadrosSumido >= cfg.QUADROS_SUMIDO_BUSCA || estourou) && tParado >= cfg.RECLIQUE_SEM_MOVER_MS) {

@@ -10,7 +10,18 @@ public final class Detector {
     // ------------------------------------------------------------------ cruz
     /** Porta de acharCruz. Retorna {x,y} relativo ao recorte, ou null. */
     public static int[] findCross(int[] px, int w, int h, double escalaTela) {
+        return findCross(px, w, h, escalaTela, -1);
+    }
+
+    /**
+     * Igual ao anterior, mas só aceita a cruz com |x - centro do recorte| <= raioJanela (px de tela x escala).
+     * O minimapa centraliza o personagem na horizontal (x ~178 em todos os prints), mas na vertical a cruz pode sair do centro
+     * (ex.: andar -1), então só a horizontal é limitada. Ícones brancos de pinos vizinhos (a ~100 px para os lados) ficam de fora.
+     * raioJanela <= 0 desliga a janela.
+     */
+    public static int[] findCross(int[] px, int w, int h, double escalaTela, double raioJanela) {
         if (w < 20 || h < 20) return null;
+        double cxJ = w / 2.0, rJ = raioJanela > 0 ? raioJanela * Math.min(1.5, Math.max(0.35, escalaTela)) : -1;
         boolean[] br = new boolean[w * h];
         for (int i = 0; i < px.length; i++) br[i] = Pix.brancoCruz(px[i]);
         double escala = Math.min(1.5, Math.max(0.35, escalaTela));
@@ -19,6 +30,7 @@ public final class Detector {
         int margemY = Math.min(raioArm + 1, h / 2 - 1), margemX = Math.min(raioArm + 1, w / 2 - 1);
         int melhor = 0, bx = -1, by = -1;
         for (int y = margemY; y < h - margemY; y++) for (int x = margemX; x < w - margemX; x++) {
+            if (rJ > 0 && Math.abs(x - cxJ) > rJ) continue;
             if (!br[y * w + x] || !br[y * w + x + 1] || !br[(y + 1) * w + x] || !br[(y + 1) * w + x + 1]) continue;
             int s = 0;
             for (int d = -raioArm; d <= raioArm; d++) {
