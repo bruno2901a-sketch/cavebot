@@ -9,7 +9,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sqrt
 
-private const val RECLIQUE_SEM_MOVER_MS = 250L
+private const val RECLIQUE_SEM_MOVER_MS = 500L
 private const val AVISO_BUSCA_PINO_MS = 10000L
 private const val AVISO_ALARME_SEM_CHEGADA_MS = 180000L
 
@@ -83,6 +83,8 @@ private class EstadoPino {
     var ultimoQtdVerde = 0
     var ultimoRgbVerde: Triple<Int, Int, Int>? = null
     var vistoVerde = false
+    var houveCliqueNoTrecho = false
+    var quadrosMiniParado = 0
     var ultimoPosPinoConhecidaRel: Pair<Int, Int>? = null
 
     fun reiniciar(preservarFalhas: Boolean = false) {
@@ -101,6 +103,8 @@ private class EstadoPino {
         ultimoQtdVerde = 0
         ultimoRgbVerde = null
         vistoVerde = false
+        houveCliqueNoTrecho = false
+        quadrosMiniParado = 0
         ultimoPosPinoConhecidaRel = null
     }
 }
@@ -109,7 +113,14 @@ private fun ehVerdePinoAtivo(p: Int): Boolean {
     val r = (p shr 16) and 0xFF
     val g = (p shr 8) and 0xFF
     val b = p and 0xFF
-    return g >= 170 && r < 90 && b < 90
+    return g >= 190 && r < 90 && b < 90
+}
+
+private fun ehVerdeVivo(p: Int): Boolean {
+    val r = (p shr 16) and 0xFF
+    val g = (p shr 8) and 0xFF
+    val b = p and 0xFF
+    return g >= Cal.VERDE_VIVO_G_MIN && r < 60 && b < 60
 }
 
 private fun ehPixelVerdeCaixa(p: Int): Boolean {
@@ -497,7 +508,8 @@ object Rota {
     private fun iniciarCaminhada(
         relPos: Pair<Int, Int>,
         distAtual: Float,
-        agora: Long
+        agora: Long,
+        houveClique: Boolean = true
     ) {
         val estabilidadePreservada = quadrosDistEstavel
         val distObservadaPreservada = ultimaDistObservada
@@ -510,6 +522,8 @@ object Rota {
         ultimoQtdVerde = 0
         ultimoRgbVerde = null
         vistoVerde = false
+        houveCliqueNoTrecho = houveClique
+        quadrosMiniParado = 0
         ultimaDistVerde = distAtual
         menorDistVerde = distAtual
         ultimaDist = distAtual
@@ -594,7 +608,7 @@ object Rota {
         inicioBuscaPinoAtualEm = agora
         ultimoAvisoBuscaPinoEm = 0L
         tempoMaxPinoMs = 15000L
-        pausadoAte = agora + 50L
+        pausadoAte = agora + 200L
         estadoPino.reiniciar(preservarFalhas = false)
     }
 
@@ -868,27 +882,9 @@ object Rota {
             // Se o tempo máximo do pino (tempoMaxPinoMs) estourar: não conta falha para pausar.
             // Apenas clica com o próximo deslocamento, reinicia o cronômetro da caminhada e continua.
             if (iniciouCaminhadaEm > 0L && (agora - iniciouCaminhadaEm) >= tempoMaxPinoMs) {
-                val refRel = ultimoVerdeRel ?: ultimoPosPinoConhecidaRel
-                if (refRel != null) {
-                    val pxAlvo = (x0 + refRel.first).toFloat()
-                    val pyAlvo = (y0 + refRel.second).toFloat()
-                    val distAtual = hypot((pxAlvo - cx).toDouble(), (pyAlvo - cy).toDouble()).toFloat()
-                    val toque = clicarComDeslocamento(
-                        tela, x0, y0, x1, y1, pxAlvo, pyAlvo, indice, agora, context, tocar
-                    )
-                    iniciouCaminhadaEm = agora
-                    tempoMaxPinoMs = calcularTempoMaxPinoMs(distAtual)
-                    return formatarLog(
-                        fase.name, indice, melhorScore, formatarRivalAvaliacao(ultimaAvaliacaoTemplate),
-                        ultimoQtdVerde, ultimoRgbVerde, distAtual,
-                        "tempoMaxPinoMs estourado -> reclique=(${toque.first.toInt()},${toque.second.toInt()}) cronometro reiniciado"
-                    )
-                } else {
-                    return registrarFalhaPino(
-                        indice, melhorScore, formatarRivalAvaliacao(ultimaAvaliacaoTemplate),
-                        ultimaDistVerde, "tempoMaxPinoMs estourado sem referencia", context, tela
-                    )
-                }
+                LogRota.registrarPasso(context, "TEMPO_MAX_PINO: sem coordenada atual; aguardando nova detecção, sem clique", tela)
+                iniciouCaminhadaEm = agora
+                tempoMaxPinoMs = 3000L
             }
 
             val detVerde = acharPinoVerdeLocal(tela, x0, y0, x1, y1, modelo, ultimoVerdeRel)
@@ -953,54 +949,34 @@ object Rota {
             } else {
                 ultimoQtdVerde = 0
                 quadrosSumidoVerde++
-
-                val distRef = ultimaDistVerde
-                // Se o verde sumiu depois de o jogador entrar na zona do pino, conserva
-                // a última distância válida. O ícone pode estar coberto pela cruz ou pela
-                // sobreposição da batalha; não é necessário esperar o minimapa parar.
-                val pinoOcultoJaNaZona = vistoVerde &&
-                    distRef >= 0f && distRef <= toleranciaChegada
-
-                if (pinoOcultoJaNaZona) {
-                    // Mantém o alvo atual até voltar a detectar o verde e confirmar a chegada.
-                    quadrosChegada = 0
+                val raioOculto = max(toleranciaChegada * 2.5f, 60f * (tela.width / 2460f))
+                if (!estadoMini.emMovimento) quadrosMiniParado++ else quadrosMiniParado = 0
+                val parado3Quadros = quadrosMiniParado >= 3 || tempoParadoMs >= 300L
+                val ocultoNaZona = ultimaDistVerde >= 0f && ultimaDistVerde <= raioOculto
+                if (houveCliqueNoTrecho && vistoVerde && ocultoNaZona && parado3Quadros) {
+                    LogRota.registrarPasso(context, "CHEGADA_PINO_OCULTO ultimaDistVerde=$ultimaDistVerde menorDistVerde=$menorDistVerde raioOculto=$raioOculto emMovimento=${estadoMini.emMovimento} quadrosSumidoVerde=$quadrosSumidoVerde decisao=CHEGADA_PINO_OCULTO", tela)
+                    LogRota.salvarQuadroDiagnostico(context, "CHEGADA_PINO_OCULTO_$indice", tela)
+                    proximoPino(agora, "CHEGADA_PINO_OCULTO", context, tela)
+                    return formatarLog("CHEGOU", indice, melhorScore, formatarRivalAvaliacao(ultimaAvaliacaoTemplate), 0, ultimoRgbVerde, ultimaDistVerde, "CHEGADA_PINO_OCULTO")
                 }
-
-                val longeDaCruz = !pinoOcultoJaNaZona
-                val posConhecida = ultimoPosPinoConhecidaRel
-                val paradoParaReclique = (!estadoMini.emMovimento && tempoParadoMs >= RECLIQUE_SEM_MOVER_MS) ||
-                    (quadrosDistEstavel >= 2)
-                if (paradoParaReclique && longeDaCruz && posConhecida != null) {
-                    val semMover500ms = !houveMovimentoDesdeClique && (agora - ultimoClique >= RECLIQUE_SEM_MOVER_MS)
-                    val parouDeNovo500ms = houveMovimentoDesdeClique && (tempoParadoMs >= RECLIQUE_SEM_MOVER_MS || quadrosDistEstavel >= 2)
-                    if (semMover500ms || parouDeNovo500ms) {
-                        val pxAlvo = (x0 + posConhecida.first).toFloat()
-                        val pyAlvo = (y0 + posConhecida.second).toFloat()
-                        val toque = clicarComDeslocamento(
-                            tela, x0, y0, x1, y1, pxAlvo, pyAlvo, indice, agora, context, tocar
-                        )
-                        return formatarLog(
-                            fase.name, indice, melhorScore, formatarRivalAvaliacao(ultimaAvaliacaoTemplate),
-                            0, ultimoRgbVerde, distRef,
-                            "verde ausente -> reclique=(" + toque.first.toInt() + "," + toque.second.toInt() + ")"
-                        )
+                val decisao = if (ocultoNaZona) "aguardando" else if (parado3Quadros) "busca nova" else "aguardando"
+                LogRota.registrarPasso(context, "VERDE_AUSENTE ultimaDistVerde=$ultimaDistVerde menorDistVerde=$menorDistVerde raioOculto=$raioOculto emMovimento=${estadoMini.emMovimento} quadrosSumidoVerde=$quadrosSumidoVerde decisao=$decisao", tela)
+                if (!ocultoNaZona && parado3Quadros) {
+                    val novo = acharPinoVerdeLocal(tela, x0, y0, x1, y1, modelo, ultimoVerdeRel)
+                    if (novo != null) {
+                        val pxAtual = (x0 + novo.posicao.first).toFloat()
+                        val pyAtual = (y0 + novo.posicao.second).toFloat()
+                        val distNova = hypot((pxAtual - cx).toDouble(), (pyAtual - cy).toDouble()).toFloat()
+                        val toque = clicarComDeslocamento(tela, x0, y0, x1, y1, pxAtual, pyAtual, indice, agora, context, tocar)
+                        ultimoVerdeRel = novo.posicao
+                        ultimoPosPinoConhecidaRel = novo.posicao
+                        ultimaDistVerde = distNova
+                        iniciouCaminhadaEm = agora
+                        tempoMaxPinoMs = calcularTempoMaxPinoMs(distNova)
+                        return formatarLog(fase.name, indice, melhorScore, formatarRivalAvaliacao(ultimaAvaliacaoTemplate), novo.quantidade, novo.rgbMedio, distNova, "BUSCA_NOVA_VERDE clique=OK(${toque.first.toInt()},${toque.second.toInt()})")
                     }
                 }
-
-                if (longeDaCruz && quadrosSumidoVerde >= 6) {
-                    return registrarFalhaPino(
-                        indice, melhorScore, formatarRivalAvaliacao(ultimaAvaliacaoTemplate),
-                        distRef, "pino sumiu longe da cruz ($quadrosSumidoVerde quadros)", context, tela
-                    )
-                }
-
-                // Não volta para ESCOLHER quando o pino some junto à cruz. Mantém CAMINHANDO
-                // e aguarda a confirmação; assim não procura eternamente o mesmo pino já alcançado.
-                return formatarLog(
-                    fase.name, indice, melhorScore, formatarRivalAvaliacao(ultimaAvaliacaoTemplate),
-                    0, ultimoRgbVerde, distRef,
-                    "verde ausente ($quadrosSumidoVerde/6)"
-                )
+                return formatarLog(fase.name, indice, melhorScore, formatarRivalAvaliacao(ultimaAvaliacaoTemplate), 0, ultimoRgbVerde, ultimaDistVerde, "verde ausente ($quadrosSumidoVerde) | $decisao")
             }
         }
 
@@ -1015,7 +991,7 @@ object Rota {
                     (houveMovimentoDesdeClique && (tempoParadoMs >= RECLIQUE_SEM_MOVER_MS || quadrosDistEstavel >= 2))))
 
         // Verifica se o pino alvo já está verde no minimapa e validado pelo template
-        val verdes = buscarComponentesVerdes(tela, x0, y0, x1, y1)
+        val verdes = buscarComponentesVerdes(tela, x0, y0, x1, y1, context)
         if (verdes.isNotEmpty()) {
             val avaliadosVerdes = verdes.map { Pair(it, avaliarPinoVerdeComModelos(tela, x0, y0, x1, y1, it.posicao, modelo)) }
             val validosVerdes = avaliadosVerdes.filter { it.second.valido }
@@ -1027,7 +1003,12 @@ object Rota {
                 val absVy = (y0 + verde.posicao.second).toFloat()
                 val distVerde = hypot((absVx - cx).toDouble(), (absVy - cy).toDouble()).toFloat()
                 atualizarEstabilidadeDistancia(distVerde)
-
+                if (distVerde <= toleranciaChegada) {
+                    LogRota.registrarPasso(context, "CHEGADA_VERDE_NA_ZONA pino=#$indice dist=$distVerde tolerancia=$toleranciaChegada", tela)
+                    LogRota.salvarQuadroDiagnostico(context, "CHEGADA_VERDE_NA_ZONA_$indice", tela)
+                    proximoPino(agora, "CHEGADA_VERDE_NA_ZONA", context, tela)
+                    return formatarLog("CHEGOU", indice, avVerde.scoreAlvo, rivalVerdeTxt, verde.quantidade, verde.rgbMedio, distVerde, "CHEGADA_VERDE_NA_ZONA")
+                }
                 if (distVerde > toleranciaChegada && podeClicarAgora) {
                     val toque = clicarComDeslocamento(
                         tela, x0, y0, x1, y1, absVx, absVy, indice, agora, context, tocar
@@ -1082,7 +1063,9 @@ object Rota {
         // e passa ao próximo sem exigir uma parada adicional.
         if (dist <= toleranciaChegada) {
             val relPos = Pair(achado.first - x0, achado.second - y0)
-            iniciarCaminhada(relPos, dist, agora)
+            iniciarCaminhada(relPos, dist, agora, houveClique = false)
+            proximoPino(agora, "JA_ESTAVA_NA_ZONA_DO_PINO", context, tela)
+            LogRota.salvarQuadroDiagnostico(context, "JA_ESTAVA_NA_ZONA_DO_PINO_$indice", tela)
             return formatarLog(
                 fase.name, indice, scoreAtual, rivalTexto,
                 0, null, dist,
@@ -1123,26 +1106,7 @@ object Rota {
         return pretos >= total * 0.85
     }
 
-    /** Conta pixels brancos na caixa do componente expandida por `margem` (balão do pino tem; grama não). */
-    private fun contarBrancoAoRedor(
-        px: IntArray, w: Int, h: Int,
-        mnX: Int, mxX: Int, mnY: Int, mxY: Int, margem: Int
-    ): Int {
-        val ax = (mnX - margem).coerceAtLeast(0)
-        val bx = (mxX + margem).coerceAtMost(w - 1)
-        val ay = (mnY - margem).coerceAtLeast(0)
-        val by = (mxY + margem).coerceAtMost(h - 1)
-        var n = 0
-        for (yy in ay..by) {
-            val base = yy * w
-            for (xx in ax..bx) {
-                if (ehBrancoPino(px[base + xx])) n++
-            }
-        }
-        return n
-    }
-
-    private fun buscarComponentesVerdes(tela: Bitmap, x0: Int, y0: Int, x1: Int, y1: Int): List<DeteccaoVerde> {
+    private fun buscarComponentesVerdes(tela: Bitmap, x0: Int, y0: Int, x1: Int, y1: Int, context: Context): List<DeteccaoVerde> {
         val w = x1 - x0
         val h = y1 - y0
         if (w <= 0 || h <= 0) return emptyList()
@@ -1159,8 +1123,6 @@ object Rota {
         val larMax = (Cal.VERDE_LARG_MAX * escala).toInt().coerceAtLeast(larMin)
         val altMin = (Cal.VERDE_ALT_MIN * escala).toInt().coerceAtLeast(1)
         val altMax = (Cal.VERDE_ALT_MAX * escala).toInt().coerceAtLeast(altMin)
-        val brancoMargem = (Cal.VERDE_BRANCO_MARGEM_PX * escala).toInt().coerceAtLeast(2)
-        val brancoMin = (Cal.VERDE_BRANCO_MIN * escalaArea).toInt().coerceAtLeast(4)
 
         val total = w * h
         val mask = BooleanArray(total)
@@ -1211,7 +1173,17 @@ object Rota {
             val bh = mxY - mnY + 1
             if (bw !in larMin..larMax || bh !in altMin..altMax) continue
             if (n.toFloat() / (bw * bh) < Cal.VERDE_PREENCHIMENTO_MIN) continue
-            if (contarBrancoAoRedor(px, w, h, mnX, mxX, mnY, mxY, brancoMargem) < brancoMin) continue
+            var vivos = 0
+            for (yy in mnY..mxY) for (xx in mnX..mxX) {
+                val idx = yy * w + xx
+                if (mask[idx] && ehVerdeVivo(px[idx])) vivos++
+            }
+            val vivosMin = (Cal.VERDE_VIVO_MIN * escalaArea).toInt().coerceAtLeast(1)
+            val fracaoViva = vivos.toFloat() / n
+            if (fracaoViva < Cal.VERDE_VIVO_FRAC_MIN || vivos < vivosMin) {
+                LogRota.registrarPasso(context, "VERDE_REJEITADO cnt=$n vivos=$vivos fracao=${"%.3f".format(fracaoViva)}", tela)
+                continue
+            }
             achados.add(
                 Pair(
                     abs(n - areaRef),
@@ -1546,9 +1518,14 @@ object Rota {
                 if (count < areaMin || count > areaMax) return@run
                 if (bw > larMax || bh > altMax) return@run
                 if (count.toFloat() / (bw * bh) < Cal.VERDE_PREENCHIMENTO_RASTREIO_MIN) return@run
-                val brancoMargemT = (Cal.VERDE_BRANCO_MARGEM_PX * escTrack).toInt().coerceAtLeast(2)
-                val brancoMinT = (Cal.VERDE_BRANCO_RASTREIO_MIN * escTrack * escTrack).toInt().coerceAtLeast(3)
-                if (contarBrancoAoRedor(px, subW, subH, bMinX, bMaxX, bMinY, bMaxY, brancoMargemT) < brancoMinT) return@run
+                var vivos = 0
+                for (yy in bMinY..bMaxY) for (xx in bMinX..bMaxX) {
+                    val idx = yy * subW + xx
+                    if (verdeMask[idx] && ehVerdeVivo(px[idx])) vivos++
+                }
+                val vivosMin = (Cal.VERDE_VIVO_MIN_RASTREIO * escTrack * escTrack).toInt().coerceAtLeast(1)
+                val fracaoViva = vivos.toFloat() / count
+                if (fracaoViva < Cal.VERDE_VIVO_FRAC_RASTREIO || vivos < vivosMin) return@run
                 componenteOk = true
             }
             if (!componenteOk) continue
