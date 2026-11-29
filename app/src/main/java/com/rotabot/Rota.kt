@@ -83,8 +83,6 @@ private class EstadoPino {
     var ultimoQtdVerde = 0
     var ultimoRgbVerde: Triple<Int, Int, Int>? = null
     var vistoVerde = false
-    var houveCliqueNoTrecho = false
-    var quadrosMiniParado = 0
     var ultimoPosPinoConhecidaRel: Pair<Int, Int>? = null
 
     fun reiniciar(preservarFalhas: Boolean = false) {
@@ -103,8 +101,6 @@ private class EstadoPino {
         ultimoQtdVerde = 0
         ultimoRgbVerde = null
         vistoVerde = false
-        houveCliqueNoTrecho = false
-        quadrosMiniParado = 0
         ultimoPosPinoConhecidaRel = null
     }
 }
@@ -263,6 +259,8 @@ object Rota {
     private var vistoVerde: Boolean
         get() = estadoPino.vistoVerde
         set(v) { estadoPino.vistoVerde = v }
+    private var houveCliqueNoTrecho = false
+    private var quadrosMiniParado = 0
     private var ultimoPosPinoConhecidaRel: Pair<Int, Int>?
         get() = estadoPino.ultimoPosPinoConhecidaRel
         set(v) { estadoPino.ultimoPosPinoConhecidaRel = v }
@@ -333,6 +331,8 @@ object Rota {
         tempoMaxPinoMs = 15000L
         pausadoAte = 0L
         estadoPino.reiniciar(preservarFalhas = false)
+        houveCliqueNoTrecho = false
+        quadrosMiniParado = 0
         versaoRegistradaNoLog = false
         cancelarAutoloot = false
         lutas = 0
@@ -522,7 +522,7 @@ object Rota {
         ultimoQtdVerde = 0
         ultimoRgbVerde = null
         vistoVerde = false
-        houveCliqueNoTrecho = houveClique
+        houveCliqueNoTrecho = false
         quadrosMiniParado = 0
         ultimaDistVerde = distAtual
         menorDistVerde = distAtual
@@ -834,6 +834,7 @@ object Rota {
         val agora = SystemClock.uptimeMillis()
 
         val estadoMini = compararMinimapaComAnterior(tela, x0, y0, x1, y1, cx, cy)
+        if (!estadoMini.emMovimento) quadrosMiniParado++ else quadrosMiniParado = 0
         ultimaDiffMinimapa = estadoMini.diffMedia
         if (estadoMini.emMovimento) {
             minimapaParadoDesde = 0L
@@ -887,7 +888,7 @@ object Rota {
                 tempoMaxPinoMs = 3000L
             }
 
-            val detVerde = acharPinoVerdeLocal(tela, x0, y0, x1, y1, modelo, ultimoVerdeRel)
+            val detVerde = acharPinoVerdeLocal(tela, x0, y0, x1, y1, modelo, ultimoVerdeRel, context)
 
             if (detVerde != null) {
                 val verdeRel = detVerde.posicao
@@ -937,6 +938,7 @@ object Rota {
                         val toque = clicarComDeslocamento(
                             tela, x0, y0, x1, y1, absX, absY, indice, agora, context, tocar
                         )
+                        houveCliqueNoTrecho = true
                         logClique = "clique=OK(${toque.first.toInt()},${toque.second.toInt()}) reclique#$cliquesVerde"
                     }
                 }
@@ -950,7 +952,6 @@ object Rota {
                 ultimoQtdVerde = 0
                 quadrosSumidoVerde++
                 val raioOculto = max(toleranciaChegada * 2.5f, 60f * (tela.width / 2460f))
-                if (!estadoMini.emMovimento) quadrosMiniParado++ else quadrosMiniParado = 0
                 val parado3Quadros = quadrosMiniParado >= 3 || tempoParadoMs >= 300L
                 val ocultoNaZona = ultimaDistVerde >= 0f && ultimaDistVerde <= raioOculto
                 if (houveCliqueNoTrecho && vistoVerde && ocultoNaZona && parado3Quadros) {
@@ -968,6 +969,7 @@ object Rota {
                         val pyAtual = (y0 + novo.posicao.second).toFloat()
                         val distNova = hypot((pxAtual - cx).toDouble(), (pyAtual - cy).toDouble()).toFloat()
                         val toque = clicarComDeslocamento(tela, x0, y0, x1, y1, pxAtual, pyAtual, indice, agora, context, tocar)
+                        houveCliqueNoTrecho = true
                         ultimoVerdeRel = novo.posicao
                         ultimoPosPinoConhecidaRel = novo.posicao
                         ultimaDistVerde = distNova
@@ -1013,7 +1015,9 @@ object Rota {
                     val toque = clicarComDeslocamento(
                         tela, x0, y0, x1, y1, absVx, absVy, indice, agora, context, tocar
                     )
+                    houveCliqueNoTrecho = true
                     iniciarCaminhada(verde.posicao, distVerde, agora)
+                    houveCliqueNoTrecho = true
                     vistoVerde = true
                     ultimoQtdVerde = verde.quantidade
                     ultimoRgbVerde = verde.rgbMedio
@@ -1079,8 +1083,10 @@ object Rota {
                 tela, x0, y0, x1, y1, achado.first.toFloat(), achado.second.toFloat(),
                 indice, agora, context, tocar
             )
+            houveCliqueNoTrecho = true
             val relPos = Pair(achado.first - x0, achado.second - y0)
             iniciarCaminhada(relPos, dist, agora)
+            houveCliqueNoTrecho = true
             LogRota.salvarQuadroDiagnostico(context, "pino_aceito_$indice", tela)
             return formatarLog(
                 fase.name, indice, scoreAtual, rivalTexto,
@@ -1582,7 +1588,8 @@ object Rota {
         x1: Int,
         y1: Int,
         m: Modelo,
-        ref: Pair<Int, Int>?
+        ref: Pair<Int, Int>?,
+        context: Context
     ): DeteccaoVerde? {
         if (ref == null) return null
 
