@@ -156,6 +156,7 @@ object Rota {
                 "CLICK pino=#${d.alvoId} motivo=${d.motivo} pos=(${toque.first.toInt()},${toque.second.toInt()}) ${d.debug}"
             }
             Decision.Tipo.ADVANCE -> {
+                tentativaClique = 0
                 chegadasConfirmadas = nav.chegadas
                 LogRota.registrarPasso(context, "ADVANCE pino=#${d.alvoId} motivo=${d.motivo} ${d.debug}", tela)
                 "ADVANCE pino=#${d.alvoId} motivo=${d.motivo}"
