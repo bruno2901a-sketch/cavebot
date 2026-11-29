@@ -14,10 +14,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - name: Compile pure Java core and CLI
-        run: javac --release 11 -d out $(find core cli -name '*.java')
-      - name: Run Selftest
-        run: java -Djava.awt.headless=true -cp out com.rotabot.cli.Selftest
+      - name: Run Selftest obrigatório antes do APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x run_selftest.sh
+          ./run_selftest.sh testdata 2>&1 | tee /tmp/selftest-output.log
+          grep -Fq "RESUMO: OK=38 FALHAS=0" /tmp/selftest-output.log
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7
