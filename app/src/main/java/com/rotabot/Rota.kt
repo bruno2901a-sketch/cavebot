@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.SystemClock
+import com.rotabot.core.CoreConfig
+import com.rotabot.core.PinModel
+import com.rotabot.core.Navigator
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -201,6 +204,8 @@ object Rota {
     }
 
     private var modelos: List<Modelo> = emptyList()
+    @Volatile private var navigator: Navigator? = null
+    private var coreConfig = CoreConfig()
     private var fase = FaseNavegacao.ESCOLHER
     private var alvo = 0
     private var direcaoIda = true
@@ -300,9 +305,24 @@ object Rota {
         check(lista.size == fim - inicio + 1) {
             "Catálogo incompleto: esperado ${fim - inicio + 1}, carregado ${lista.size}."
         }
+        val cfg = coreConfig
+        val pinModels = ArrayList<PinModel>(catalogo.ids.size)
+        for (n in catalogo.ids) {
+            val raw = ctx.assets.open("pins/p%02d.png".format(n)).use {
+                BitmapFactory.decodeStream(it)
+            } ?: error("Não foi possível decodificar o pino $n.")
+            val bmp = if (raw.width == 26 && raw.height == 26) raw
+            else Bitmap.createScaledBitmap(raw, 26, 26, true).also { if (it !== raw) raw.recycle() }
+            val pixels = IntArray(26 * 26)
+            bmp.getPixels(pixels, 0, 26, 0, 0, 26, 26)
+            pinModels.add(PinModel(n, pixels, 26, 26, cfg))
+            bmp.recycle()
+        }
+        val novoNavigator = Navigator(cfg, pinModels, 0, null)
         val novos = lista.toList()
         pendentes.add {
             modelos = novos
+            navigator = novoNavigator
             resetarInterno()
         }
         BotService.pararAlarme()
