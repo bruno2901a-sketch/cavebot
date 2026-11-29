@@ -1,6 +1,7 @@
 package com.rotabot.core;
 
-/** Logging boundary supplied by the Android adapter or CLI. */
+/** Log do núcleo. O app Android liga isto ao LogRota; os testes ligam ao System.out. */
 public interface CoreLogger {
-    void log(long tMs, String event, String detail);
+    void log(String msg);
+    CoreLogger NOP = msg -> { };
 }
