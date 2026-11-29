@@ -28,9 +28,11 @@ object Cal {
     // de onde o pino foi recortado (areia/grama/água) e derrubavam o score fora desse terreno.
     const val PINO_MASCARA_CINZA_FRAC = 0.92f
     // Pino verde: um componente verde só vale se houver branco do balão/ícone ao redor (grama não tem)
-    const val VERDE_BRANCO_MIN = 12
-    const val VERDE_BRANCO_RASTREIO_MIN = 6
-    const val VERDE_BRANCO_MARGEM_PX = 8
+    const val VERDE_VIVO_G_MIN = 225
+    const val VERDE_VIVO_FRAC_MIN = 0.35f
+    const val VERDE_VIVO_MIN = 100
+    const val VERDE_VIVO_FRAC_RASTREIO = 0.30f
+    const val VERDE_VIVO_MIN_RASTREIO = 40
     // Fração mínima de pixels do modelo que precisa estar visível (fora da cruz) para pontuar
     const val COBERTURA_MIN_PINO = 0.40f
     // Quadros seguidos com candidato estável perto do limiar antes de clicar pelo fallback
