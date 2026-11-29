@@ -89,7 +89,7 @@ public final class Selftest {
         int[][] greenTargets={{2238,388,3},{2298,433,2},{2414,272,1},{2214,168,5},{2155,300,4}};
         Set<Integer> matchedPins=new HashSet<>();
         int whole=0,crops=0;
-        File[] all=printDir.listFiles((d,n)->n.toLowerCase().endsWith(".jpg")||n.toLowerCase().endsWith(".png"));
+        File[] all=printDir.listFiles((dir,n)->n.toLowerCase().endsWith(".jpg")||n.toLowerCase().endsWith(".png"));
         if(all==null) pend("inventário de prints","diretório testdata/prints ausente");
         else {
             for(File f:all) try{
@@ -140,7 +140,7 @@ public final class Selftest {
                 System.out.println("RESULTADO PRINT ANTIGO - "+labels[i]+": "+found+"/"+expected[i].length+" posições localizadas");
             }catch(Exception e){pend("print antigo "+labels[i],e.getClass().getSimpleName());}
         }
-        File[] icons=iconDir.listFiles((d,n)->n.matches("p\\d{2}\\.png"));
+        File[] icons=iconDir.listFiles((dir,n)->n.matches("p\\d{2}\\.png"));
         if(icons==null) pend("inventário de ícones","diretório testdata/icones ausente");
         else {
             int iconCrops=0;
