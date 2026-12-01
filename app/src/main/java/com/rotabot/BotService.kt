@@ -64,6 +64,9 @@ class BotService : Service() {
         private const val CANAL = "rotabot_rota"
         private const val NOTIFICACAO_ID = 71
         private const val INTERVALO_CICLO_MS = 450L
+        private const val INTERVALO_CORRIDA_MS = 60_000L
+        private const val CORRIDA_X_FRACAO = 0.831f
+        private const val CORRIDA_Y_FRACAO = 0.770f
 
         private const val REUSO_QUADRO_MS = 3000L
         private const val RECRIAR_CAPTURA_SEM_FRAME_MS = 10000L
@@ -178,6 +181,7 @@ class BotService : Service() {
     @Volatile private var toqueDesde = 0L
     @Volatile private var ultimoToque = ""
     @Volatile private var ultimoFrameEm = 0L
+    @Volatile private var ultimoCliqueCorridaEm = 0L
     @Volatile private var ultimaRecriacaoCapturaEm = 0L
     @Volatile private var ultimoFrameLog: Bitmap? = null
     private var inicio = 1
@@ -344,6 +348,7 @@ class BotService : Service() {
         ultimoToque = ""
         ultimoFrameEm = 0L
         ultimaRecriacaoCapturaEm = 0L
+        ultimoCliqueCorridaEm = 0L
         EstadoBotController.definir(EstadoBot.PRONTO)
         criarOverlay()
     }
@@ -431,6 +436,7 @@ class BotService : Service() {
         if (processando || ToqueService.temGestoEmAndamento()) return
         ajustarRotacao()
         val agora = SystemClock.uptimeMillis()
+        if (clicarCorridaSeNecessario(agora)) return
         val semFrameMs = if (ultimoFrameEm > 0L) agora - ultimoFrameEm else 0L
         var frameNovo = copiarImagemAtual()
         var reaproveitado = false
@@ -485,6 +491,31 @@ class BotService : Service() {
         } finally {
             frame.recycle()
         }
+    }
+
+    // Reaplica o botão nativo de corrida em intervalo fixo enquanto a rota está ativa.
+    private fun clicarCorridaSeNecessario(agora: Long): Boolean {
+        if (!rodando || !rotaIniciada || pausaManual || soAlarme) return false
+        if (ultimoCliqueCorridaEm <= 0L || agora - ultimoCliqueCorridaEm < INTERVALO_CORRIDA_MS) return false
+
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
+        if (metrics.widthPixels <= 1 || metrics.heightPixels <= 1) return false
+
+        val x = metrics.widthPixels * CORRIDA_X_FRACAO
+        val y = metrics.heightPixels * CORRIDA_Y_FRACAO
+        processando = true
+        val aceito = ToqueService.clicar(x, y) { ok, msg ->
+            ultimoToque = if (ok) "Toque de corrida enviado" else "Corrida: $msg"
+            processando = false
+        }
+        if (aceito) {
+            ultimoCliqueCorridaEm = agora
+            return true
+        }
+        processando = false
+        return false
     }
 
     private fun tocarNaTela(x: Float, y: Float) {
@@ -597,6 +628,7 @@ class BotService : Service() {
                         val agoraInicio = SystemClock.uptimeMillis()
                         ultimoFrameEm = agoraInicio
                         ultimaRecriacaoCapturaEm = 0L
+                        ultimoCliqueCorridaEm = agoraInicio
                         rotaIniciada = true
                         rodando = true
                         pausaManual = false
